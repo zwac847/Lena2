@@ -18,6 +18,16 @@ public class GameNetworkManager : MonoBehaviour
     public string serverIP = "77.83.37.43";
     public int authPort = 11002;
     public int gamePort = 13000;
+    public int lanPort = 7777;
+
+    public enum LocalModeType { None, HostOffline, LanClient }
+    [Header("Local / LAN World Mode")]
+    public LocalModeType localMode = LocalModeType.None;
+    public bool IsLocalOrLanMode => localMode != LocalModeType.None;
+    public bool IsGM => localMode == LocalModeType.HostOffline;
+    public int ActiveLocalSlot { get; private set; } = 0;
+    private string _pendingLanHostIP = "";
+    private volatile string _pendingConnectionError = null;
 
     [Header("Credentials")]
     public string username = "deneme";
@@ -150,6 +160,13 @@ public class GameNetworkManager : MonoBehaviour
         _networkClient.OnDisconnected += HandleOnDisconnected;
         _networkClient.OnConnectionFailed += HandleOnConnectionFailed;
 
+        // Enforce Landscape orientation on mobile at runtime
+        Screen.autorotateToPortrait = false;
+        Screen.autorotateToPortraitUpsideDown = false;
+        Screen.autorotateToLandscapeLeft = true;
+        Screen.autorotateToLandscapeRight = true;
+        Screen.orientation = ScreenOrientation.LandscapeLeft;
+
         // Setup scene loaded event
         UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
     }
@@ -168,7 +185,55 @@ public class GameNetworkManager : MonoBehaviour
         if (scene.name == "SampleScene")
         {
             PositionLocalPlayer();
+            MobileControlsHUD.EnsureInScene();
+            if (IsLocalOrLanMode)
+            {
+                StartLanSessionAfterSceneLoad();
+            }
         }
+    }
+
+    public void StartLocalHostLobby()
+    {
+        localMode = LocalModeType.HostOffline;
+        _pendingLanHostIP = "";
+        TSimplePlayer[] localSlots = LocalSaveManager.GetLobbySlots();
+        OnLoginSuccessEvent?.Invoke(localSlots);
+    }
+
+    public void StartLanClientLobby(string hostIp, int port)
+    {
+        localMode = LocalModeType.LanClient;
+        _pendingLanHostIP = hostIp.Trim();
+        lanPort = port > 0 ? port : 7777;
+        TSimplePlayer[] localSlots = LocalSaveManager.GetLobbySlots();
+        OnLoginSuccessEvent?.Invoke(localSlots);
+    }
+
+    private void StartLanSessionAfterSceneLoad()
+    {
+        var ch = LocalSaveManager.GetCharacter(ActiveLocalSlot);
+        string pName = ch != null ? ch.charName : "Oyuncu";
+        PlayerMovement pm = FindFirstObjectByType<PlayerMovement>();
+        Vector3 startPos = pm != null ? pm.transform.position : initialPlayerPosition;
+
+        if (LanWorldHostClient.Instance == null)
+        {
+            GameObject lanObj = new GameObject("LanWorldHostClient");
+            lanObj.AddComponent<LanWorldHostClient>();
+        }
+
+        if (localMode == LocalModeType.HostOffline)
+        {
+            mainCharacterVID = 1001;
+            LanWorldHostClient.Instance.StartHost(lanPort, pName, mainCharacterRaceNum, startPos);
+        }
+        else if (localMode == LocalModeType.LanClient)
+        {
+            LanWorldHostClient.Instance.StartClient(_pendingLanHostIP, lanPort, pName, mainCharacterRaceNum, startPos);
+        }
+
+        LanWorldHostClient.Instance.SyncAllExistingPeersToScene();
     }
 
     // Call this from a UI Login Button
@@ -194,6 +259,13 @@ public class GameNetworkManager : MonoBehaviour
         {
             _shouldClearEntitiesOnMainThread = false;
             ClearAllEntities();
+        }
+
+        if (!string.IsNullOrEmpty(_pendingConnectionError))
+        {
+            string err = _pendingConnectionError;
+            _pendingConnectionError = null;
+            OnLoginFailureEvent?.Invoke(err);
         }
 
         if (_networkClient == null || !_networkClient.IsConnected) return;
@@ -645,6 +717,24 @@ public class GameNetworkManager : MonoBehaviour
     // Public method to create a character
     public void SendCharacterCreate(byte slotIndex, string charName, ushort job, byte shape = 0, byte vit = 5, byte intel = 5, byte str = 5, byte dex = 5)
     {
+        if (IsLocalOrLanMode)
+        {
+            var created = LocalSaveManager.CreateCharacter(slotIndex, charName, (byte)job);
+            TSimplePlayer sp = new TSimplePlayer
+            {
+                dwID = created.charId,
+                szName = created.charName,
+                byJob = created.job,
+                byLevel = created.level,
+                byST = vit,
+                byHT = 5,
+                byDX = dex,
+                byIQ = intel
+            };
+            OnCharacterCreateSuccessEvent?.Invoke(slotIndex, sp);
+            return;
+        }
+
         Debug.Log($"[Network] Sending Character Create Packet: Slot={slotIndex}, Name={charName}, Job={job}");
         TPacketCGPlayerCreate createPacket = new TPacketCGPlayerCreate
         {
@@ -665,6 +755,25 @@ public class GameNetworkManager : MonoBehaviour
     // Public method to select a character slot
     public void SendCharacterSelect(byte slotIndex)
     {
+        if (IsLocalOrLanMode)
+        {
+            ActiveLocalSlot = slotIndex;
+            var ch = LocalSaveManager.GetCharacter(slotIndex);
+            if (ch == null)
+            {
+                ch = LocalSaveManager.CreateCharacter(slotIndex, $"Oyuncu{slotIndex + 1}", 0);
+            }
+
+            mainCharacterVID = ch.charId;
+            mainCharacterRaceNum = ch.job;
+            movingSpeedPoint = ch.moveSpeedPoint > 0 ? ch.moveSpeedPoint : 100;
+            hasInitialPosition = ch.hasSavedPos;
+            initialPlayerPosition = new Vector3(ch.posX, ch.posY, ch.posZ);
+
+            UnityEngine.SceneManagement.SceneManager.LoadScene("SampleScene");
+            return;
+        }
+
         Debug.Log($"[Network] Sending Character Select Packet: Slot={slotIndex}");
         TPacketCGPlayerSelect selectPacket = new TPacketCGPlayerSelect
         {
@@ -1051,7 +1160,13 @@ public class GameNetworkManager : MonoBehaviour
 
     public void PositionLocalPlayer()
     {
-        if (!hasInitialPosition) return;
+        if (!hasInitialPosition && !IsLocalOrLanMode) return;
+
+        PlayerMovement sceneDefaultPlayer = FindObjectOfType<PlayerMovement>();
+        if (!hasInitialPosition && IsLocalOrLanMode)
+        {
+            initialPlayerPosition = sceneDefaultPlayer != null ? sceneDefaultPlayer.transform.position : Vector3.zero;
+        }
 
         // Sample height from the correct terrain chunk in the grid and add 1.5m safety margin above
         float y = GetTerrainHeightAt(initialPlayerPosition) + 1.5f;
@@ -1497,9 +1612,87 @@ public class GameNetworkManager : MonoBehaviour
         _shouldClearEntitiesOnMainThread = true;
     }
 
+    public void SpawnLocalWorldEntity(uint vid, ushort raceNum, float localX, float localZ, float angle, string playerName = "")
+    {
+        if (vid == mainCharacterVID) return;
+        if (_activeEntities.ContainsKey(vid)) return;
+
+        float localY = GetTerrainHeightAt(new Vector3(localX, 0f, localZ));
+        Vector3 spawnPos = new Vector3(localX, localY, localZ);
+        Quaternion spawnRot = Quaternion.Euler(0f, angle, 0f);
+
+        GameObject entityObj = null;
+        GameObject remotePrefab = GetRemotePlayerPrefab(raceNum);
+        if (remotePrefab != null)
+        {
+            entityObj = Instantiate(remotePrefab, spawnPos, spawnRot);
+            Animator anim = entityObj.GetComponentInChildren<Animator>();
+            if (anim == null) anim = entityObj.AddComponent<Animator>();
+
+            RuntimeAnimatorController classController = GetAnimatorControllerForRace(raceNum);
+            if (anim != null && anim.runtimeAnimatorController == null && classController != null)
+            {
+                anim.runtimeAnimatorController = classController;
+            }
+
+            PlayerMovement pm = entityObj.GetComponent<PlayerMovement>();
+            if (pm != null) pm.enabled = false;
+        }
+        else
+        {
+            entityObj = CreatePlaceholderEntity(raceNum, spawnPos, spawnRot);
+        }
+
+        if (entityObj != null)
+        {
+            entityObj.transform.localScale = Vector3.Scale(entityObj.transform.localScale, Vector3.one * globalEntityScale);
+            entityObj.name = string.IsNullOrEmpty(playerName) ? $"LAN_Player_{vid}" : $"LAN_{playerName}_{vid}";
+
+            NetworkedEntity netEntity = entityObj.GetComponent<NetworkedEntity>();
+            if (netEntity == null) netEntity = entityObj.AddComponent<NetworkedEntity>();
+            netEntity.vid = vid;
+            netEntity.raceNum = raceNum;
+            netEntity.SetTargetPosition(localX, localZ, angle);
+
+            _activeEntities[vid] = entityObj;
+            Debug.Log($"[LAN] Spawned remote player VID={vid}, Name={playerName}, Race={raceNum} at {spawnPos}");
+        }
+    }
+
+    public void UpdateLocalWorldEntity(uint vid, float localX, float localZ, float angle)
+    {
+        if (vid == mainCharacterVID) return;
+        if (_activeEntities.TryGetValue(vid, out GameObject obj))
+        {
+            if (obj == null)
+            {
+                _activeEntities.Remove(vid);
+                return;
+            }
+            NetworkedEntity netEntity = obj.GetComponent<NetworkedEntity>();
+            if (netEntity != null)
+            {
+                netEntity.SetTargetPosition(localX, localZ, angle);
+            }
+        }
+    }
+
+    public void TriggerLocalWorldEntityAttack(uint vid)
+    {
+        if (_activeEntities.TryGetValue(vid, out GameObject obj) && obj != null)
+        {
+            Animator anim = obj.GetComponentInChildren<Animator>();
+            if (anim != null)
+            {
+                anim.SetTrigger("Attack");
+            }
+        }
+    }
+
     private void HandleOnConnectionFailed(Exception ex)
     {
         Debug.LogError($"[Network] Connection failed: {ex.Message}");
         _currentPhase = NetworkPhase.Phase_Close;
+        _pendingConnectionError = ex != null ? ex.Message : "Sunucuya baglanilamadi";
     }
 }

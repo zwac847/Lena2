@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 public class PlayerMovement : MonoBehaviour
 {
@@ -7,7 +8,6 @@ public class PlayerMovement : MonoBehaviour
     public Transform camTransform;
     public uint currentTargetVID = 0;
 
-    // Animator bileşenine erişmek için bir değişken
     private Animator playerAnimator;
 
     [Header("Network Sync")]
@@ -15,35 +15,27 @@ public class PlayerMovement : MonoBehaviour
     private float _lastSentRotation;
     private float _moveSendTimer = 0f;
     private bool _wasMoving = false;
+    private float _autoSaveTimer = 0f;
 
     void Start()
     {
-        if (camTransform == null)
+        if (camTransform == null && Camera.main != null)
         {
-            if (Camera.main != null)
-            {
-                camTransform = Camera.main.transform;
-            }
-            else
-            {
-                Debug.LogError("Ana kamera bulunamadı!");
-            }
+            camTransform = Camera.main.transform;
         }
 
-        // Karakterin uzerindeki Animator bilesenini al
         playerAnimator = GetComponentInChildren<Animator>();
-        if (playerAnimator == null)
-        {
-            Debug.LogError("Karakterin uzerinde Animator bileseni bulunamadi!");
-        }
-
         _lastSentPosition = transform.position;
         _lastSentRotation = transform.eulerAngles.y;
     }
 
     void Update()
     {
-        // Lazy-load the Animator component if it was missing during Start
+        if (camTransform == null && Camera.main != null)
+        {
+            camTransform = Camera.main.transform;
+        }
+
         if (playerAnimator == null)
         {
             playerAnimator = GetComponentInChildren<Animator>();
@@ -52,47 +44,53 @@ public class PlayerMovement : MonoBehaviour
         float h = Input.GetAxis("Horizontal");
         float v = Input.GetAxis("Vertical");
 
-        Vector3 inputDirection = new Vector3(h, 0, v);
+        // Combine keyboard input with Mobile Virtual Joystick input
+        Vector2 mobileMove = MobileControlsHUD.MoveInput;
+        if (mobileMove.sqrMagnitude > 0.01f)
+        {
+            h = mobileMove.x;
+            v = mobileMove.y;
+        }
 
-        // Karakterin hareket edip etmediğini kontrol et
-        bool isMoving = inputDirection.magnitude > 0.1f;
+        Vector3 inputDirection = new Vector3(h, 0f, v);
+        bool isMoving = inputDirection.magnitude > 0.1f && !GMPanelUI.IsAnyModalOpen && !MobileControlsHUD.IsEditingHud;
 
-        // Animator'daki IsMoving parametresini ayarla
         if (playerAnimator != null)
         {
             playerAnimator.SetBool("IsMoving", isMoving);
         }
 
-        if (isMoving)
+        if (isMoving && camTransform != null)
         {
             Vector3 camForward = camTransform.forward;
             Vector3 camRight = camTransform.right;
-
-            camForward.y = 0;
-            camRight.y = 0;
+            camForward.y = 0f;
+            camRight.y = 0f;
 
             Vector3 desiredMoveDirection = (camForward.normalized * v) + (camRight.normalized * h);
-
-            Quaternion toRotation = Quaternion.LookRotation(desiredMoveDirection, Vector3.up);
-            transform.rotation = Quaternion.RotateTowards(transform.rotation, toRotation, rotateSpeed * Time.deltaTime);
+            if (desiredMoveDirection.sqrMagnitude > 0.001f)
+            {
+                Quaternion toRotation = Quaternion.LookRotation(desiredMoveDirection, Vector3.up);
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, toRotation, rotateSpeed * Time.deltaTime);
+            }
 
             float currentSpeed = moveSpeed;
             if (GameNetworkManager.Instance != null)
             {
                 currentSpeed = 3.8f * (GameNetworkManager.Instance.movingSpeedPoint / 100.0f);
             }
-            transform.Translate(Vector3.forward * currentSpeed * Time.deltaTime);
 
-            // Keep the player grounded on the terrain
+            float moveFactor = Mathf.Clamp01(inputDirection.magnitude);
+            transform.Translate(Vector3.forward * currentSpeed * moveFactor * Time.deltaTime);
+
             if (GameNetworkManager.Instance != null)
             {
                 float terrainY = GameNetworkManager.Instance.GetTerrainHeightAt(transform.position);
                 transform.position = new Vector3(transform.position.x, terrainY, transform.position.z);
             }
 
-            // Periyodik hareket paketi gönderimi
             _moveSendTimer += Time.deltaTime;
-            if (_moveSendTimer >= 0.1f || Vector3.Distance(transform.position, _lastSentPosition) > 0.5f || Mathf.Abs(transform.eulerAngles.y - _lastSentRotation) > 10.0f)
+            if (_moveSendTimer >= 0.08f || Vector3.Distance(transform.position, _lastSentPosition) > 0.4f || Mathf.Abs(transform.eulerAngles.y - _lastSentRotation) > 10.0f)
             {
                 SendMovePacket(1); // FUNC_MOVE = 1
                 _moveSendTimer = 0f;
@@ -100,7 +98,6 @@ public class PlayerMovement : MonoBehaviour
         }
         else
         {
-            // Hareket yeni durduysa durma paketini gönder (FUNC_WAIT = 0)
             if (_wasMoving)
             {
                 SendMovePacket(0); // FUNC_WAIT = 0
@@ -110,14 +107,25 @@ public class PlayerMovement : MonoBehaviour
 
         _wasMoving = isMoving;
 
-        // Left mouse click to select target
-        if (Input.GetMouseButtonDown(0))
+        // Periodic local position auto-save (every 5 seconds)
+        if (GameNetworkManager.Instance != null && GameNetworkManager.Instance.IsLocalOrLanMode)
         {
-            if (Camera.main != null)
+            _autoSaveTimer += Time.deltaTime;
+            if (_autoSaveTimer >= 5f)
+            {
+                _autoSaveTimer = 0f;
+                LocalSaveManager.UpdatePosition(GameNetworkManager.Instance.ActiveLocalSlot, transform.position);
+            }
+        }
+
+        // Left mouse click / tap on world to select target (ignore UI clicks)
+        if (Input.GetMouseButtonDown(0) && !MobileControlsHUD.IsEditingHud && !GMPanelUI.IsAnyModalOpen)
+        {
+            bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            if (!overUi && Camera.main != null)
             {
                 Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
-                RaycastHit hit;
-                if (Physics.Raycast(ray, out hit, 100f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
+                if (Physics.Raycast(ray, out RaycastHit hit, 100f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide))
                 {
                     NetworkedEntity netEntity = hit.collider.GetComponent<NetworkedEntity>();
                     if (netEntity != null)
@@ -129,27 +137,58 @@ public class PlayerMovement : MonoBehaviour
             }
         }
 
-        if (Input.GetKeyDown(KeyCode.Space))
+        if (Input.GetKeyDown(KeyCode.Space) && !GMPanelUI.IsAnyModalOpen)
         {
-            if (playerAnimator != null)
-            {
-                playerAnimator.SetTrigger("Attack");
-            }
-            if (GameNetworkManager.Instance != null)
-            {
-                GameNetworkManager.Instance.SendAttack(0, currentTargetVID);
-            }
+            TriggerAttack();
+        }
+    }
+
+    public void TriggerAttack()
+    {
+        if (playerAnimator != null)
+        {
+            playerAnimator.SetTrigger("Attack");
+        }
+
+        if (LanWorldHostClient.Instance != null && LanWorldHostClient.Instance.IsRunning)
+        {
+            LanWorldHostClient.Instance.SendLocalAttack(currentTargetVID);
+        }
+        else if (GameNetworkManager.Instance != null)
+        {
+            GameNetworkManager.Instance.SendAttack(0, currentTargetVID);
+        }
+    }
+
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused && GameNetworkManager.Instance != null && GameNetworkManager.Instance.IsLocalOrLanMode)
+        {
+            LocalSaveManager.UpdatePosition(GameNetworkManager.Instance.ActiveLocalSlot, transform.position);
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (GameNetworkManager.Instance != null && GameNetworkManager.Instance.IsLocalOrLanMode)
+        {
+            LocalSaveManager.UpdatePosition(GameNetworkManager.Instance.ActiveLocalSlot, transform.position);
         }
     }
 
     private void SendMovePacket(byte func)
     {
-        if (GameNetworkManager.Instance == null) return;
-
         float yaw = transform.eulerAngles.y;
-        byte bRot = (byte)(yaw / 5.0f);
 
-        GameNetworkManager.Instance.SendMove(func, bRot, transform.position.x, transform.position.z);
+        if (LanWorldHostClient.Instance != null && LanWorldHostClient.Instance.IsRunning)
+        {
+            LanWorldHostClient.Instance.SendLocalMove(transform.position.x, transform.position.z, yaw);
+        }
+        else if (GameNetworkManager.Instance != null)
+        {
+            byte bRot = (byte)(yaw / 5.0f);
+            GameNetworkManager.Instance.SendMove(func, bRot, transform.position.x, transform.position.z);
+        }
 
         _lastSentPosition = transform.position;
         _lastSentRotation = yaw;

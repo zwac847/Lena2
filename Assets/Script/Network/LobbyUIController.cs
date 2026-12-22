@@ -45,6 +45,9 @@ public class LobbyUIController : MonoBehaviour
             GameNetworkManager.Instance.OnCharacterCreateSuccessEvent += OnCharacterCreateSuccess;
             GameNetworkManager.Instance.OnCharacterCreateFailureEvent += OnCharacterCreateFailure;
         }
+
+        // Automatically attach Mobile LAN / Offline Host-Join launcher overlay
+        LanLobbyOverlay.EnsureInScene(this);
     }
 
     private void OnDestroy()
@@ -105,7 +108,7 @@ public class LobbyUIController : MonoBehaviour
         for (int i = 0; i < 5; i++)
         {
             if (i >= _characterSlots.Length) break;
-            
+
             TSimplePlayer player = _characterSlots[i];
             bool hasChar = player.dwID != 0;
 
@@ -142,7 +145,6 @@ public class LobbyUIController : MonoBehaviour
         _selectedSlot = slotIndex;
         Debug.Log($"[UI] Selected character slot: {slotIndex}");
 
-        // Enable enter game button
         if (enterGameButton != null) enterGameButton.interactable = true;
     }
 
@@ -159,7 +161,7 @@ public class LobbyUIController : MonoBehaviour
     public void OnSubmitCreationClicked()
     {
         if (charNameInput == null) return;
-        
+
         string charName = charNameInput.text.Trim();
         if (string.IsNullOrEmpty(charName))
         {
@@ -186,12 +188,12 @@ public class LobbyUIController : MonoBehaviour
     private void OnCharacterCreateSuccess(byte slotIndex, TSimplePlayer player)
     {
         if (createStatusText != null) createStatusText.text = "Character Created successfully!";
-        
+
         if (slotIndex < _characterSlots.Length)
         {
             _characterSlots[slotIndex] = player;
         }
-        
+
         UpdateCharacterSlotsUI();
         ShowPanel(selectPanel);
     }
@@ -206,7 +208,6 @@ public class LobbyUIController : MonoBehaviour
     {
         if (_selectedSlot == -1) return;
 
-        // Send character select request, the network manager will automatically send enter game when the server transitions to Phase_Loading
         GameNetworkManager.Instance.SendCharacterSelect((byte)_selectedSlot);
     }
 

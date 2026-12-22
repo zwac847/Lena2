@@ -2,43 +2,39 @@ using UnityEngine;
 
 public class CameraController : MonoBehaviour
 {
-    // Hedeflenen transform (genellikle karakter)
     public Transform target;
-    // Kamera ile hedef arasindaki baslangic mesafesi
-    private float distance;
+    private float distance = 7f;
 
-    // Yakinlasma/uzaklasma hizi
     public float zoomSpeed = 10f;
-    // Donme hizi
     public float rotationSpeed = 5f;
-    // Minimum ve maksimum yakinlasma mesafesi
+    public float touchRotationSpeed = 0.28f;
+    public float touchZoomSpeed = 0.02f;
     public float minDistance = 2f;
     public float maxDistance = 15f;
 
-    // Kameranin yatay ve dikey donus acilari
     private float xRotation = 0f;
-    private float yRotation = 0f;
+    private float yRotation = 20f;
 
-    // Karakterin pivot noktasini yukseltmek icin offset
-    public Vector3 targetOffset = new Vector3(0, 1.5f, 0); // Karakterin boyuna gore ayarlanabilir
-
-    // Kameranin minimum yuksekligi
+    public Vector3 targetOffset = new Vector3(0, 1.5f, 0);
     public float minCameraHeight = 1f;
+
+    private int _cameraFingerId = -1;
 
     void Start()
     {
         if (target != null)
         {
-            // Baslangicta hedef ile kamera arasindaki mesafeyi hesapla, offset'i de dahil et
-            distance = Vector3.Distance(transform.position, target.position + targetOffset);
+            distance = Mathf.Clamp(Vector3.Distance(transform.position, target.position + targetOffset), minDistance, maxDistance);
+        }
+        else
+        {
+            distance = Mathf.Clamp(distance, minDistance, maxDistance);
         }
 
-        // Baslangic donus acilarini kameranin mevcut rotasyonundan al
         Vector3 eulerAngles = transform.eulerAngles;
         xRotation = eulerAngles.y;
-        yRotation = eulerAngles.x;
+        yRotation = Mathf.Clamp(eulerAngles.x > 180f ? eulerAngles.x - 360f : eulerAngles.x, -60f, 80f);
 
-        // Kameranin pozisyonunu hemen guncelle
         UpdateCameraPosition();
     }
 
@@ -47,37 +43,101 @@ public class CameraController : MonoBehaviour
         target = newTarget;
         if (target != null)
         {
-            distance = Vector3.Distance(transform.position, target.position + targetOffset);
-            if (distance < minDistance) distance = 5f; // Eger mesafe cok yakinsa varsayilan guvenli mesafeye ayarla
+            float currentDist = Vector3.Distance(transform.position, target.position + targetOffset);
+            distance = (currentDist < minDistance || currentDist > maxDistance) ? 7f : currentDist;
         }
     }
 
     void Update()
     {
-        // Mouse tekerlegi ile yakinlasma/uzaklasma
         Zoom();
-
-        // Sag tik basiliyken kamera dondurme
         RotateCamera();
-
-        // Kameranin yeni pozisyonunu guncelle
+        HandleTouchCamera();
         UpdateCameraPosition();
     }
 
     private void Zoom()
     {
         float scrollInput = Input.GetAxis("Mouse ScrollWheel");
-        distance -= scrollInput * zoomSpeed;
-        distance = Mathf.Clamp(distance, minDistance, maxDistance);
+        if (Mathf.Abs(scrollInput) > 0.0001f)
+        {
+            distance -= scrollInput * zoomSpeed;
+            distance = Mathf.Clamp(distance, minDistance, maxDistance);
+        }
     }
 
     private void RotateCamera()
     {
-        if (Input.GetMouseButton(1))
+        if (Input.GetMouseButton(1) && !MobileControlsHUD.IsEditingHud && !GMPanelUI.IsAnyModalOpen)
         {
             xRotation += Input.GetAxis("Mouse X") * rotationSpeed;
             yRotation -= Input.GetAxis("Mouse Y") * rotationSpeed;
-            yRotation = Mathf.Clamp(yRotation, -60f, 80f); // Dikey donus sinirlari
+            yRotation = Mathf.Clamp(yRotation, -60f, 80f);
+        }
+    }
+
+    private void HandleTouchCamera()
+    {
+        if (Input.touchCount == 0 || MobileControlsHUD.IsEditingHud || GMPanelUI.IsAnyModalOpen)
+        {
+            _cameraFingerId = -1;
+            return;
+        }
+
+        // Collect all touches that are NOT on UI / Joystick
+        Touch? freeTouchA = null;
+        Touch? freeTouchB = null;
+
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            Touch t = Input.GetTouch(i);
+            if (MobileControlsHUD.IsPointerBlockingCamera(t.fingerId)) continue;
+
+            if (!freeTouchA.HasValue) freeTouchA = t;
+            else if (!freeTouchB.HasValue) freeTouchB = t;
+        }
+
+        // Two free fingers -> Pinch-to-zoom
+        if (freeTouchA.HasValue && freeTouchB.HasValue)
+        {
+            _cameraFingerId = -1;
+            Touch t0 = freeTouchA.Value;
+            Touch t1 = freeTouchB.Value;
+
+            Vector2 prevPos0 = t0.position - t0.deltaPosition;
+            Vector2 prevPos1 = t1.position - t1.deltaPosition;
+
+            float prevMag = (prevPos0 - prevPos1).magnitude;
+            float currMag = (t0.position - t1.position).magnitude;
+            float diff = currMag - prevMag;
+
+            distance = Mathf.Clamp(distance - diff * touchZoomSpeed, minDistance, maxDistance);
+            return;
+        }
+
+        // One free finger -> Orbit camera rotation
+        if (freeTouchA.HasValue)
+        {
+            Touch t = freeTouchA.Value;
+            if (t.phase == TouchPhase.Began)
+            {
+                _cameraFingerId = t.fingerId;
+            }
+            else if (t.phase == TouchPhase.Moved && (_cameraFingerId == -1 || _cameraFingerId == t.fingerId))
+            {
+                _cameraFingerId = t.fingerId;
+                xRotation += t.deltaPosition.x * touchRotationSpeed;
+                yRotation -= t.deltaPosition.y * touchRotationSpeed;
+                yRotation = Mathf.Clamp(yRotation, -10f, 75f);
+            }
+            else if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled)
+            {
+                if (_cameraFingerId == t.fingerId) _cameraFingerId = -1;
+            }
+        }
+        else
+        {
+            _cameraFingerId = -1;
         }
     }
 
@@ -86,22 +146,15 @@ public class CameraController : MonoBehaviour
         if (target == null)
             return;
 
-        // Donusleri Quaternion'a donustur
         Quaternion rotation = Quaternion.Euler(yRotation, xRotation, 0);
-
-        // Hedefin pozisyonunu offset ile ayarla (karakterin goz hizasina getirmek icin)
         Vector3 targetPosition = target.position + targetOffset;
-
-        // Kameranin hedefe gore yeni pozisyonunu hesapla
         Vector3 newPosition = targetPosition - rotation * Vector3.forward * distance;
 
-        // Kamera yuksekligini kontrol et
         if (newPosition.y < minCameraHeight)
         {
             newPosition.y = minCameraHeight;
         }
 
-        // Kameranin pozisyonunu ve rotasyonunu guncelle
         transform.position = newPosition;
         transform.rotation = rotation;
     }
