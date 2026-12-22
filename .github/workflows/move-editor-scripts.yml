@@ -1,47 +1,23 @@
-name: Move Unity Editor Scripts
+name: Export Game Scripts
 
 on:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  move-editor-scripts:
+  pack-scripts:
     runs-on: ubuntu-latest
     steps:
-      - name: Repoyu indir
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Kalan Metin2 Map Importer dosyalarını Editor klasörüne taşı
+      - name: Scriptleri ziple
         run: |
-          DEST="Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Editor"
-          mkdir -p "$DEST"
+          zip -r scripts-bundle.zip \
+            Assets/Script/Network \
+            Assets/Metin2/CharacterManager.cs \
+            ProjectSettings/ProjectSettings.asset
 
-          FILES=(
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2MapBuildsImporter_Skript_File-Metin2Avi/Metin2ObjectData.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2MapBuildsImporter_Skript_File-Metin2Avi/Metin2ObjectReference.cs"
-          )
-
-          for f in "${FILES[@]}"; do
-            if [ -f "$f" ]; then
-              git mv "$f" "$DEST/"
-              if [ -f "${f}.meta" ]; then
-                git mv "${f}.meta" "$DEST/"
-              fi
-              echo "Taşındı: $f"
-            else
-              echo "Bulunamadı (zaten taşınmış olabilir): $f"
-            fi
-          done
-
-      - name: Değişiklikleri kaydet ve gönder
-        run: |
-          if git diff --cached --quiet; then
-            echo "Taşınacak yeni dosya yok."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "Move remaining Metin2 map importer scripts into Editor folder"
-          git push
+      - name: Zip dosyasını indirilebilir yap
+        uses: actions/upload-artifact@v4
+        with:
+          name: scripts-bundle
+          path: scripts-bundle.zip
