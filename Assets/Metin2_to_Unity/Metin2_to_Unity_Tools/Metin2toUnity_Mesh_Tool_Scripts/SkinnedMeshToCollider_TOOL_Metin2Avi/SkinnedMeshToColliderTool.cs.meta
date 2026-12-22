@@ -1,0 +1,19 @@
+fileFormatVersion: 2
+guid: 1b6ed907b8cc74547a2f6c9d3f13c61c
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - m_ViewDataDictionary: {instanceID: 0}
+  - GitHubIcon: {fileID: 2800000, guid: eec40fab987236a41adb3f47a2f38ed7, type: 3}
+  - InstagramIcon: {fileID: 2800000, guid: 6988427b6b5508b4a9f8ff958e690cf1, type: 3}
+  - DiscordIcon: {fileID: 2800000, guid: a308571627e21d646a0cb8a39b2c6448, type: 3}
+  - YouTubeIcon: {fileID: 2800000, guid: 7bc60d63e65ce184f8103d489c700ccf, type: 3}
+  - Metin2DownloadsIcon: {fileID: 2800000, guid: 8c15e15a0688fb34caeedd7bb683ca4a, type: 3}
+  - M2DevIcon: {fileID: 2800000, guid: 9d5af017806d31244a98539221522b07, type: 3}
+  - TurkmmoIcon: {fileID: 2800000, guid: 628e77105ce006d4db8666cdb7ea669c, type: 3}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
