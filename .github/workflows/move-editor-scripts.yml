@@ -1,23 +1,22 @@
-name: Export Game Scripts
+name: Export Movement Controls
 
 on:
   workflow_dispatch:
 
 jobs:
-  pack-scripts:
+  pack-controls:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Scriptleri ziple
+      - name: Hareket ve kamera scriptlerini ziple
         run: |
-          zip -r scripts-bundle.zip \
-            Assets/Script/Network \
-            Assets/Metin2/CharacterManager.cs \
-            ProjectSettings/ProjectSettings.asset
+          zip -r mobile-controls-check.zip \
+            Assets/Metin2/Movement.cs \
+            Assets/Metin2/CameraController.cs
 
       - name: Zip dosyasını indirilebilir yap
         uses: actions/upload-artifact@v4
         with:
-          name: scripts-bundle
-          path: scripts-bundle.zip
+          name: mobile-controls-check
+          path: mobile-controls-check.zip
