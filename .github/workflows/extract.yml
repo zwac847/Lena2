@@ -1,0 +1,41 @@
+name: Zip'i Repoya Cikar
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release'den Zip Indir ve Repoya Cikar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          mkdir -p /tmp/rel /tmp/ext
+          gh release download --pattern "*.zip" -D /tmp/rel
+          ZIP_FILE=$(ls /tmp/rel/*.zip | head -n 1)
+
+          unzip -q "$ZIP_FILE" -d /tmp/ext \
+            -x "*/Library/*" "Library/*" "*/Logs/*" "Logs/*" \
+               "*/obj/*" "obj/*" "*/.vs/*" ".vs/*" "*/UserSettings/*" "UserSettings/*"
+
+          VER=$(find /tmp/ext -name "ProjectVersion.txt" | head -n 1)
+          if [ -z "$VER" ]; then
+            echo "HATA: Zip icinde ProjectSettings/ProjectVersion.txt bulunamadi!"
+            exit 1
+          fi
+          ROOT=$(dirname "$(dirname "$VER")")
+
+          rm -rf Assets Packages ProjectSettings
+          cp -r "$ROOT/Assets" "$ROOT/Packages" "$ROOT/ProjectSettings" .
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Assets Packages ProjectSettings
+          git commit -m "Zwac2 proje dosyalari eklendi"
+          git push
