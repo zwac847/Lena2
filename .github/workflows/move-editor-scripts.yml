@@ -1,22 +1,34 @@
-name: Export Movement Controls
+name: Apply Mobile & LAN Patch
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  pack-controls:
+  apply-patch:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Hareket ve kamera scriptlerini ziple
+      - name: Yamayi dogru klasorlere ac
         run: |
-          zip -r mobile-controls-check.zip \
-            Assets/Metin2/Movement.cs \
-            Assets/Metin2/CameraController.cs
+          if [ ! -f "lena2-mobile-lan-patch.zip" ]; then
+            echo "Hata: lena2-mobile-lan-patch.zip ana dizinde bulunamadi!"
+            exit 1
+          fi
+          unzip -o lena2-mobile-lan-patch.zip -d .
+          rm -f lena2-mobile-lan-patch.zip
 
-      - name: Zip dosyasını indirilebilir yap
-        uses: actions/upload-artifact@v4
-        with:
-          name: mobile-controls-check
-          path: mobile-controls-check.zip
+      - name: Degisiklikleri kaydet ve gonder
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Degisiklik yok."
+          else
+            git commit -m "Apply mobile controls, landscape lock, LAN Host/Join, local save and GM panel"
+            git push
+          fi
