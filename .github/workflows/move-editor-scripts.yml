@@ -13,24 +13,14 @@ jobs:
       - name: Repoyu indir
         uses: actions/checkout@v4
 
-      - name: 12 Editör scriptini Editor klasörüne taşı
+      - name: Kalan Metin2 Map Importer dosyalarını Editor klasörüne taşı
         run: |
           DEST="Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Editor"
           mkdir -p "$DEST"
 
           FILES=(
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/AlignTool.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2MapBuildsCube_Referance_Skript_File-Metin2Avi/Metin2MapCubeReferance.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2MapBuildsImporter_Skript_File-Metin2Avi/Metin2MapBuildsImporter.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2TerrainEdgeFixer_Skript_File-Metin2Avi/Metin2TerrainEdgeFixer.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2TerrainLayerTransfer_Skript_File-Metin2Avi/Metin2TerrainLayerTransferTool.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2TerrainTileImporter_Skript_File-Metin2Avi/Metin2TerrainTileImporter.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Material_Tool_Scripts/BatchExtractMaterials_TOOL_Metin2Avi/BatchExtractMaterials.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Material_Tool_Scripts/TextureToMaterialConverter_TOOL_Metin2Avi/TextureToMaterialConverter.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Mesh_Tool_Scripts/SkinnedMeshToCollider_TOOL_Metin2Avi/SkinnedMeshToColliderTool.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Pivot_Tool_Scripts/Metin2toUnity_PivotChanger_Skript_File-Metin2Avi.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Plane_Water_Tool_Scripts/PlaneNeighborCreator.cs"
-            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Terrain_to_Terrain_Layer_Tool_Scripts/TextureToTerrainLayerTool.cs"
+            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2MapBuildsImporter_Skript_File-Metin2Avi/Metin2ObjectData.cs"
+            "Assets/Metin2_to_Unity/Metin2_to_Unity_Tools/Metin2toUnity_Map_Tool_Scripts/Metin2toUnity_Metin2MapBuildsImporter_Skript_File-Metin2Avi/Metin2ObjectReference.cs"
           )
 
           for f in "${FILES[@]}"; do
@@ -53,5 +43,5 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "Move Metin2 Unity Editor scripts into Editor folder"
+          git commit -m "Move remaining Metin2 map importer scripts into Editor folder"
           git push
